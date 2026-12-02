@@ -2311,7 +2311,8 @@ function SalaryPanel({ employees, punches, holidays, otMultiplier, salary, onSav
     });
   };
 
-  // 全員薪資總表：比照原本 Excel「列印」分頁——每位員工一張直式薪資單、並排成格狀，A4 直式一次印出（也可存 PDF）
+  // 全員薪資總表：比照原本 Excel「列印」分頁——每位員工一張直式薪資單、並排成格狀，A4 直式一次印出（也可存 PDF）；
+  // 後面接著印當月洗車統計三頁（carwashPrintPages）
   const printSalarySummary = async () => {
     const cw = await freshCarwash();
     const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -2352,6 +2353,13 @@ table.card tr.hl th, table.card tr.hl td { font-weight:bold; background:#f3f3f3;
 table.sum { border-collapse:collapse; margin:16px auto 0; font-size:16px; font-weight:bold; }
 table.sum th, table.sum td { border:1px solid #333; padding:4px 16px; text-align:center; font-variant-numeric:tabular-nums; }
 table.sum th { background:#eee; }
+.page + .page { page-break-before: always; }
+table.cw { border-collapse:collapse; width:100%; table-layout:fixed; font-size:15px; }
+table.cw th, table.cw td { border:1px solid #333; height:26px; padding:1px 2px; text-align:center; font-variant-numeric:tabular-nums; }
+table.cw .big { font-size:29px; }
+table.cw .name { font-size:16px; }
+table.cw .shade { background:#e6e6e6; }
+table.cw tr.tot td:first-child { border:none; }
 .noprint { text-align:center; margin-top:12px; }
 @media print { .noprint { display:none; } }
 </style></head>
@@ -2362,6 +2370,7 @@ table.sum th { background:#eee; }
 <table class="sum"><tr><th>總薪資（備註合計）</th><th>1000 元</th><th>500 元</th><th>100 元</th></tr>
 <tr><td>${total.toLocaleString("en-US")}</td><td>${bills[1000]} 張</td><td>${bills[500]} 張</td><td>${bills[100]} 張</td></tr></table>
 </div></div>
+${carwashPrintPages(cw, employees, year, month, esc)}
 <div class="noprint"><button onclick="window.print()" style="padding:8px 22px;font-size:14px;cursor:pointer;">列印 / 存成 PDF</button></div>
 <script>
 // 自動縮放：量測每一頁內容高度，若超過單頁可列印範圍就用 zoom 等比例縮小（zoom 會一併縮小版面高度，
@@ -2529,6 +2538,51 @@ function carwashSalesAmount(daySales) {
   let total = 0;
   CARWASH_SHIFTS.forEach((sh) => CARWASH_PRICES.forEach((p) => { total += p * cwNum(daySales && daySales[sh] && daySales[sh][p]); }));
   return total;
+}
+
+// 列印總表後面加印的洗車統計，版面照店裡的「洗車統計」Excel（A4 直式三頁）：
+// 第 1 頁每人每日數量、單日合計（數量×單價），最後是每人數量合計與獎金；第 2、3 頁是 1～15 日、16 日～月底的早晚班各價位台數與金額。
+function carwashPrintPages(cw, employees, year, month, esc) {
+  if (!cw) return "";
+  const days = new Date(year, month, 0).getDate();
+  const rate = cwNum(cw.rate ?? 8);
+  const units = cw.units || {}, sales = cw.sales || {};
+  const n2 = (v) => Math.round(v * 100) / 100;
+  const shown = (v) => (cwNum(v) ? n2(cwNum(v)) : ""); // 沒填的格子留白，和試算表一樣
+  const dateCells = (d, attr = "") => `<td${attr}>${month}月${d}日</td><td${attr}>星期${WEEKDAY_SHORT[new Date(year, month - 1, d).getDay()]}</td>`;
+  // 欄位照洗車表上的姓名順序（後端照試算表欄位順序回傳）
+  const emps = Object.keys(units).map((id) => employees.find((e) => e.id === id)).filter(Boolean);
+  const unitRows = [];
+  for (let d = 1; d <= days; d++) {
+    const dayUnits = emps.reduce((s, e) => s + cwNum(units[e.id][d]), 0);
+    unitRows.push(`<tr>${dateCells(d)}${emps.map((e) => `<td>${shown(units[e.id][d])}</td>`).join("")}<td class="shade">${n2(dayUnits * rate)}</td></tr>`);
+  }
+  const bonus = emps.map((e) => carwashBonusOf(cw, e.id) ?? 0);
+  const unitsPage = `<div class="page"><div class="fit"><table class="cw">
+<colgroup><col style="width:12%"><col style="width:11%">${emps.map(() => "<col>").join("")}<col style="width:11%"></colgroup>
+<tr><th colspan="2" class="big">${month}月</th>${emps.map((e) => `<th class="name">${esc(e.name)}</th>`).join("")}<th class="shade">單日合計</th></tr>
+${unitRows.join("\n")}
+<tr><th colspan="2">數量合計</th>${emps.map((e) => `<td class="name">${n2(carwashUnitsOf(cw, e.id))}</td>`).join("")}<td></td></tr>
+<tr><th colspan="2">洗車獎金</th>${bonus.map((b) => `<td class="shade">${b}</td>`).join("")}<td>${bonus.reduce((s, b) => s + b, 0)}</td></tr>
+</table></div></div>`;
+  const salesPage = (from, to, foot) => {
+    const rows = [];
+    for (let d = from; d <= to; d++) {
+      CARWASH_SHIFTS.forEach((sh, i) => {
+        const cnt = (sales[d] && sales[d][sh]) || {};
+        const amount = CARWASH_PRICES.reduce((s, p) => s + p * cwNum(cnt[p]), 0);
+        rows.push(`<tr>${i ? "" : dateCells(d, ' rowspan="2"')}<td${i ? ' class="shade"' : ""}>${sh}</td>${CARWASH_PRICES.map((p) => `<td>${shown(cnt[p])}</td>`).join("")}<td>${amount}</td></tr>`);
+      });
+    }
+    return `<div class="page"><div class="fit"><table class="cw">
+<colgroup><col style="width:12%"><col style="width:11%"><col style="width:8%">${CARWASH_PRICES.map(() => "<col>").join("")}<col></colgroup>
+<tr class="big"><th colspan="3">${month}月</th>${CARWASH_PRICES.map((p) => `<th>${p}</th>`).join("")}<th>金額</th></tr>
+${rows.join("\n")}${foot}
+</table></div></div>`;
+  };
+  const salesTotal = Object.values(sales).reduce((s, d) => s + carwashSalesAmount(d), 0);
+  return unitsPage + salesPage(1, 15, "") +
+    salesPage(16, days, `\n<tr class="tot"><td colspan="${CARWASH_PRICES.length + 2}"></td><th>總計</th><td>${salesTotal}</td></tr>`);
 }
 
 function CarwashPanel({ employees }) {

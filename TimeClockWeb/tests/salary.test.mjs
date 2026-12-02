@@ -137,6 +137,26 @@ test('列印總表頁尾：總薪資＝備註合計，1000／500／100 張數每
   await act(async () => view.unmount());
 });
 
+test('列印總表後面加印洗車統計三頁：欄位照洗車表順序，單日合計＝數量×單價，早晚班金額與月底總計', async () => {
+  const a = { id: 'a', name: 'A', status: 'active' }, b = { id: 'b', name: 'B', status: 'active' };
+  let html = '', view;
+  global.window = { storage: { getCarwash: async () => ({ rate: 8, units: { b: { 1: 2 }, a: { 1: 1.5, 16: 1 } }, sales: { 1: { '早': { 80: 2, 250: 1 } }, 16: { '晚': { 100: 3 } } } }) } };
+  global.document = { createElement: () => ({ style: {}, append() {}, remove() {}, set srcdoc(v) { html = v; } }), body: { style: {}, appendChild() {} } };
+  await act(async () => { view = create(React.createElement(SalaryPanel, { ...props, employees: [a, b], punches: [], salary: {} })); });
+  await act(async () => { await button(view, '列印總表').props.onClick(); });
+  const days = new Date(year, month, 0).getDate();
+  assert.equal(html.match(/class="page"/g).length, 4); // 薪資表＋洗車統計 3 頁
+  assert.match(html, /<th class="name">B<\/th><th class="name">A<\/th>/); // 照洗車表上的順序，不是員工名單順序
+  assert.match(html, new RegExp(`<td>${month}月1日</td><td>星期.</td><td>2</td><td>1.5</td><td class="shade">28</td>`)); // (2+1.5)×8
+  assert.match(html, /<th colspan="2">洗車獎金<\/th><td class="shade">16<\/td><td class="shade">20<\/td><td>36<\/td>/); // B 2×8、A 2.5×8
+  assert.match(html, new RegExp(`>${month}月${days}日<`));
+  assert.doesNotMatch(html, new RegExp(`>${month}月${days + 1}日<`));
+  assert.match(html, /<td>早<\/td><td>2<\/td><td><\/td><td><\/td><td>1<\/td><td>410<\/td>/); // 80×2＋250×1
+  assert.match(html, /<td class="shade">晚<\/td><td><\/td><td>3<\/td><td><\/td><td><\/td><td>300<\/td>/);
+  assert.match(html, /<th>總計<\/th><td>710<\/td>/);
+  await act(async () => view.unmount());
+});
+
 test('薪資寫入成功前不報成功，失敗不覆蓋原資料，可重試', async () => {
   let resolveWrite, rejectWrite, view;
   global.window = { storage: {
