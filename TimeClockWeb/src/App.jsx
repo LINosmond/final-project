@@ -2554,12 +2554,14 @@ function carwashPrintPages(cw, employees, year, month, esc) {
   const n2 = (v) => Math.round(v * 100) / 100;
   const shown = (v) => (cwNum(v) ? n2(cwNum(v)) : ""); // 沒填的格子留白，和試算表一樣
   const dateCells = (d, attr = "") => `<td${attr}>${month}月${d}日</td><td${attr}>星期${WEEKDAY_SHORT[new Date(year, month - 1, d).getDay()]}</td>`;
-  // 欄位照洗車表上的姓名順序（後端照試算表欄位順序回傳）
-  const emps = Object.keys(units).map((id) => employees.find((e) => e.id === id)).filter(Boolean);
+  // 欄位是前 8 位員工（薪資順序，和範本建立洗車分頁時放的姓名相同）；第 9 位以後的人表上有數字也接在後面，不漏印
+  const emps = employees.slice(0, 8);
+  Object.keys(units).forEach((id) => { const e = employees.find((x) => x.id === id); if (e && !emps.includes(e)) emps.push(e); });
+  const dayOf = (e, d) => (units[e.id] || {})[d];
   const unitRows = [];
   for (let d = 1; d <= days; d++) {
-    const dayUnits = emps.reduce((s, e) => s + cwNum(units[e.id][d]), 0);
-    unitRows.push(`<tr>${dateCells(d)}${emps.map((e) => `<td>${shown(units[e.id][d])}</td>`).join("")}<td class="shade">${n2(dayUnits * rate)}</td></tr>`);
+    const dayUnits = emps.reduce((s, e) => s + cwNum(dayOf(e, d)), 0);
+    unitRows.push(`<tr>${dateCells(d)}${emps.map((e) => `<td>${shown(dayOf(e, d))}</td>`).join("")}<td class="shade">${n2(dayUnits * rate)}</td></tr>`);
   }
   const bonus = emps.map((e) => carwashBonusOf(cw, e.id) ?? 0);
   const unitsPage = `<div class="page"><div class="fit"><table class="cw">
@@ -2633,16 +2635,18 @@ function CarwashPanel({ employees }) {
       setPrintMsg(e && e.code === "UNSUPPORTED_ACTION" ? "後端程式尚未更新" : `開啟失敗：${(e && e.message) || "請稍後再試"}`);
     } finally { setPrinting(""); }
   };
-  // 洗車統計三頁（和薪資總表後面加印的同一份）：印之前重讀試算表，拿到剛填的數字
+  // 洗車統計三頁（和薪資總表後面加印的同一份）：印之前重讀試算表，拿到剛填的數字。
+  // 該月還沒有洗車分頁就先照範本建立（同「開啟洗車試算表填寫」），印出前 8 位員工的空白表
   const printCarwash = async () => {
     setPrintMsg(""); setPrintLink(""); setPrinting("carwash");
     try {
-      const cw = await loadCarwash(ym, true);
-      if (!cw) { setPrintMsg(`試算表裡還沒有「洗車 ${ym}」分頁，沒有洗車統計可以印。`); return; }
+      let cw = await loadCarwash(ym, true);
+      if (!cw) { await window.storage.openCarwashSheet(ym); cw = await loadCarwash(ym, true); }
+      if (!cw) { setPrintMsg(`讀不到「洗車 ${ym}」分頁，請再按一次。`); return; }
       const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       showReportOverlay(printDocHtml(`${year}年${month}月洗車統計`, carwashPrintPages(cw, employees, year, month, esc)));
     } catch (e) {
-      setPrintMsg(`洗車紀錄讀取失敗：${(e && e.message) || "請稍後再試"}`);
+      setPrintMsg(e && e.code === "UNSUPPORTED_ACTION" ? "後端程式尚未更新" : `洗車統計準備失敗：${(e && e.message) || "請稍後再試"}`);
     } finally { setPrinting(""); }
   };
   const refresh = () => { setMsg(""); loadCarwash(ym, true).then(() => setMsg("已讀取最新內容")).catch((e) => setMsg(`讀取失敗：${(e && e.message) || ""}`)); };
@@ -2693,7 +2697,7 @@ function CarwashPanel({ employees }) {
           ))}
         </div>
         <button onClick={printCarwash} disabled={!!printing} style={{ width: "100%", marginTop: 8, padding: "12px 0", borderRadius: 8, border: `1px solid ${COLORS.brassDim}`, background: "none", color: COLORS.brass, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
-          {printing === "carwash" ? "讀取洗車紀錄中…" : `🖨 ${month} 月洗車統計`}
+          {printing === "carwash" ? "準備中…" : `🖨 ${month} 月洗車統計`}
         </button>
         {printLink && (
           <a href={printLink} target="_blank" rel="noreferrer" style={{ display: "block", textAlign: "center", fontSize: 13, color: COLORS.brass, marginTop: 8 }}>
@@ -2703,7 +2707,7 @@ function CarwashPanel({ employees }) {
         {printMsg && <div style={{ fontSize: 12, marginTop: 8, color: COLORS.red, lineHeight: 1.5 }}>{printMsg}</div>}
         <div style={{ fontSize: 11, color: COLORS.textFaint, marginTop: 8, lineHeight: 1.6 }}>
           打開的是 A4 PDF，一張表一頁（試算表裡的「手抄版」「出勤表」分頁），可直接列印或存檔；出勤表的月份照上面選的年月。需要用能開這份試算表的 Google 帳號登入。
-          「洗車統計」是網站排好的 A4 三頁（和薪資總表後面那三頁相同），月份照上面選的年月。
+          「洗車統計」是網站排好的 A4 三頁（和薪資總表後面那三頁相同），月份照上面選的年月；該月還沒有洗車分頁時會先照範本建立，印出前 8 位員工的空白表。
         </div>
       </div>
 

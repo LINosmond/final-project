@@ -137,7 +137,7 @@ test('列印總表頁尾：總薪資＝備註合計，1000／500／100 張數每
   await act(async () => view.unmount());
 });
 
-test('列印總表後面加印洗車統計三頁：欄位照洗車表順序，單日合計＝數量×單價，早晚班金額與月底總計', async () => {
+test('列印總表後面加印洗車統計三頁：欄位照員工（薪資）順序，單日合計＝數量×單價，早晚班金額與月底總計', async () => {
   const a = { id: 'a', name: 'A', status: 'active' }, b = { id: 'b', name: 'B', status: 'active' };
   let html = '', view;
   global.window = { storage: { getCarwash: async () => ({ rate: 8, units: { b: { 1: 2 }, a: { 1: 1.5, 16: 1 } }, sales: { 1: { '早': { 80: 2, 250: 1 } }, 16: { '晚': { 100: 3 } } } }) } };
@@ -146,9 +146,9 @@ test('列印總表後面加印洗車統計三頁：欄位照洗車表順序，�
   await act(async () => { await button(view, '列印總表').props.onClick(); });
   const days = new Date(year, month, 0).getDate();
   assert.equal(html.match(/class="page"/g).length, 4); // 薪資表＋洗車統計 3 頁
-  assert.match(html, /<th class="name">B<\/th><th class="name">A<\/th>/); // 照洗車表上的順序，不是員工名單順序
-  assert.match(html, new RegExp(`<td>${month}月1日</td><td>星期.</td><td>2</td><td>1.5</td><td class="shade">28</td>`)); // (2+1.5)×8
-  assert.match(html, /<th colspan="2">洗車獎金<\/th><td class="shade">16<\/td><td class="shade">20<\/td><td>36<\/td>/); // B 2×8、A 2.5×8
+  assert.match(html, /<th class="name">A<\/th><th class="name">B<\/th>/); // 照員工名單（薪資）順序，和範本建立分頁時一樣
+  assert.match(html, new RegExp(`<td>${month}月1日</td><td>星期.</td><td>1.5</td><td>2</td><td class="shade">28</td>`)); // (1.5+2)×8
+  assert.match(html, /<th colspan="2">洗車獎金<\/th><td class="shade">20<\/td><td class="shade">16<\/td><td>36<\/td>/); // A 2.5×8、B 2×8
   assert.match(html, new RegExp(`>${month}月${days}日<`));
   assert.doesNotMatch(html, new RegExp(`>${month}月${days + 1}日<`));
   assert.match(html, /<td>早<\/td><td>2<\/td><td><\/td><td><\/td><td>1<\/td><td>410<\/td>/); // 80×2＋250×1
@@ -271,22 +271,29 @@ test('洗車紀錄表：按「開啟試算表」會跳到後端回傳的分頁�
   await act(async () => view.unmount());
 });
 
-test('報表分頁「洗車統計」單獨印洗車三頁（不含薪資表）；該月沒有洗車分頁時提示、不開空白報表', async () => {
+test('報表分頁「洗車統計」單獨印洗車三頁（不含薪資表）：欄位是前 8 位員工，第 9 位有數字接在後面；該月沒有分頁就照範本建立再印空白表', async () => {
   const { CarwashPanel } = await import(pathToFileURL(generated));
-  let html = '', data = { rate: 8, units: { test: { 1: 10, 2: 5.5 } }, sales: { 1: { '早': { 180: 2 } } } };
-  global.window = { storage: { getCarwash: async () => data } };
+  const staff = Array.from({ length: 9 }, (_, i) => ({ id: `e${i + 1}`, name: `員工${i + 1}`, status: 'active' }));
+  let html = '', created = 0, data = { rate: 8, units: { e9: { 1: 10, 2: 5.5 } }, sales: { 1: { '早': { 180: 2 } } } };
+  global.window = { storage: {
+    getCarwash: async () => data,
+    openCarwashSheet: async () => { created++; data = { rate: 8, units: {}, sales: {} }; return 'https://docs.google.com/x'; },
+  } };
   global.document = { createElement: () => ({ style: {}, append() {}, remove() {}, set srcdoc(v) { html = v; } }), body: { style: {}, appendChild() {} } };
+  const names = () => [...html.matchAll(/<th class="name">([^<]*)<\/th>/g)].map((m) => m[1]);
   let view;
-  await act(async () => { view = create(React.createElement(CarwashPanel, { employees: [emp] })); });
+  await act(async () => { view = create(React.createElement(CarwashPanel, { employees: staff })); });
   await act(async () => { await button(view, '洗車統計').props.onClick(); });
   assert.equal(html.match(/class="page"/g).length, 3);
   assert.doesNotMatch(html, /薪資表/);
-  assert.match(html, /<th class="name">Test<\/th>/);
-  assert.match(html, /<th colspan="2">洗車獎金<\/th><td class="shade">124<\/td><td>124<\/td>/); // (10+5.5)×8
+  assert.deepEqual(names(), staff.map((e) => e.name)); // 前 8 位＋表上有數字的第 9 位
+  assert.match(html, /<th colspan="2">洗車獎金<\/th>(<td class="shade">0<\/td>){8}<td class="shade">124<\/td><td>124<\/td>/); // (10+5.5)×8
   assert.match(html, /<th>總計<\/th><td>360<\/td>/); // 180×2
+  assert.equal(created, 0); // 已有分頁就不建立
   html = ''; data = null;
   await act(async () => { await button(view, '洗車統計').props.onClick(); });
-  assert.equal(html, '');
-  assert.match(JSON.stringify(view.toJSON()), /還沒有「洗車 /);
+  assert.equal(created, 1);
+  assert.deepEqual(names(), staff.slice(0, 8).map((e) => e.name)); // 空白表：前 8 位員工
+  assert.match(html, /<th colspan="2">洗車獎金<\/th>(<td class="shade">0<\/td>){8}<td>0<\/td>/);
   await act(async () => view.unmount());
 });
