@@ -2336,57 +2336,13 @@ function SalaryPanel({ employees, punches, holidays, otMultiplier, salary, onSav
       const trs = rows.map(([k, v, cls]) => `<tr class="${cls || ""}"><th>${esc(k)}</th><td>${v === "" ? "&nbsp;" : esc(v)}</td></tr>`).join("");
       return `<table class="card">${trs}</table>`;
     }).join("");
-    const html = `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>${year}年${month}月薪資表</title>
-<style>
-@page { size: A4 portrait; margin: 6mm; }
-* { box-sizing: border-box; }
-body { font-family: "Microsoft JhengHei","PingFang TC","Heiti TC",sans-serif; color:#111; margin:0; padding:0; font-weight:bold; }
-.page { width: 198mm; margin: 0 auto; }
-.fit { transform-origin: top center; }
-h1 { font-size:17px; text-align:center; margin:1px 0 8px; font-weight:bold; }
-.grid { display:grid; grid-template-columns: repeat(5, 1fr); column-gap:12px; row-gap:14px; }
-table.card { border-collapse:collapse; width:100%; font-size:14px; font-weight:bold; page-break-inside:avoid; }
-table.card th, table.card td { border:1px solid #333; padding:3px 3px; line-height:1.4; text-align:center; }
-table.card th { background:#eee; font-weight:bold; white-space:nowrap; width:50%; }
-table.card td { font-variant-numeric:tabular-nums; font-weight:bold; }
-table.card tr.hl th, table.card tr.hl td { font-weight:bold; background:#f3f3f3; }
-table.sum { border-collapse:collapse; margin:16px auto 0; font-size:16px; font-weight:bold; }
-table.sum th, table.sum td { border:1px solid #333; padding:4px 16px; text-align:center; font-variant-numeric:tabular-nums; }
-table.sum th { background:#eee; }
-.page + .page { page-break-before: always; }
-table.cw { border-collapse:collapse; width:100%; table-layout:fixed; font-size:15px; }
-table.cw th, table.cw td { border:1px solid #333; height:26px; padding:1px 2px; text-align:center; font-variant-numeric:tabular-nums; }
-table.cw .big { font-size:29px; }
-table.cw .name { font-size:16px; }
-table.cw .shade { background:#e6e6e6; }
-table.cw tr.tot td:first-child { border:none; }
-.noprint { text-align:center; margin-top:12px; }
-@media print { .noprint { display:none; } }
-</style></head>
-<body>
-<div class="page"><div class="fit">
+    showReportOverlay(printDocHtml(`${year}年${month}月薪資表`, `<div class="page"><div class="fit">
 <h1>${year} 年 ${month} 月　薪資表</h1>
 <div class="grid">${cards}</div>
 <table class="sum"><tr><th>總薪資（備註合計）</th><th>1000 元</th><th>500 元</th><th>100 元</th></tr>
 <tr><td>${total.toLocaleString("en-US")}</td><td>${bills[1000]} 張</td><td>${bills[500]} 張</td><td>${bills[100]} 張</td></tr></table>
 </div></div>
-${carwashPrintPages(cw, employees, year, month, esc)}
-<div class="noprint"><button onclick="window.print()" style="padding:8px 22px;font-size:14px;cursor:pointer;">列印 / 存成 PDF</button></div>
-<script>
-// 自動縮放：量測每一頁內容高度，若超過單頁可列印範圍就用 zoom 等比例縮小（zoom 會一併縮小版面高度，
-// 分頁才會跟著縮），確保每一頁都印在同一張，不受印表機邊界大小影響。
-function fitPages(){
-  var TARGET = 940; // px（約 A4 可列印高度，已預留較大的印表機邊界）
-  var list = document.querySelectorAll('.fit');
-  for (var i=0;i<list.length;i++){
-    var el=list[i], h=el.offsetHeight;
-    if (h>TARGET) el.style.zoom = (TARGET/h);
-  }
-}
-window.onload=function(){setTimeout(function(){fitPages();},500);};
-</script>
-</body></html>`;
-    showReportOverlay(html);
+${carwashPrintPages(cw, employees, year, month, esc)}`));
   };
 
   const exportSalaryCsv = async () => {
@@ -2540,7 +2496,55 @@ function carwashSalesAmount(daySales) {
   return total;
 }
 
-// 列印總表後面加印的洗車統計，版面照店裡的「洗車統計」Excel（A4 直式三頁）：
+// A4 直式列印文件（薪資總表、洗車統計共用）：body 裡每頁是 <div class="page"><div class="fit">…</div></div>
+function printDocHtml(title, body) {
+  return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><title>${title}</title>
+<style>
+@page { size: A4 portrait; margin: 6mm; }
+* { box-sizing: border-box; }
+body { font-family: "Microsoft JhengHei","PingFang TC","Heiti TC",sans-serif; color:#111; margin:0; padding:0; font-weight:bold; }
+.page { width: 198mm; margin: 0 auto; }
+.fit { transform-origin: top center; }
+h1 { font-size:17px; text-align:center; margin:1px 0 8px; font-weight:bold; }
+.grid { display:grid; grid-template-columns: repeat(5, 1fr); column-gap:12px; row-gap:14px; }
+table.card { border-collapse:collapse; width:100%; font-size:14px; font-weight:bold; page-break-inside:avoid; }
+table.card th, table.card td { border:1px solid #333; padding:3px 3px; line-height:1.4; text-align:center; }
+table.card th { background:#eee; font-weight:bold; white-space:nowrap; width:50%; }
+table.card td { font-variant-numeric:tabular-nums; font-weight:bold; }
+table.card tr.hl th, table.card tr.hl td { font-weight:bold; background:#f3f3f3; }
+table.sum { border-collapse:collapse; margin:16px auto 0; font-size:16px; font-weight:bold; }
+table.sum th, table.sum td { border:1px solid #333; padding:4px 16px; text-align:center; font-variant-numeric:tabular-nums; }
+table.sum th { background:#eee; }
+.page + .page { page-break-before: always; }
+table.cw { border-collapse:collapse; width:100%; table-layout:fixed; font-size:15px; }
+table.cw th, table.cw td { border:1px solid #333; height:26px; padding:1px 2px; text-align:center; font-variant-numeric:tabular-nums; }
+table.cw .big { font-size:29px; }
+table.cw .name { font-size:16px; }
+table.cw .shade { background:#e6e6e6; }
+table.cw tr.tot td:first-child { border:none; }
+.noprint { text-align:center; margin-top:12px; }
+@media print { .noprint { display:none; } }
+</style></head>
+<body>
+${body}
+<div class="noprint"><button onclick="window.print()" style="padding:8px 22px;font-size:14px;cursor:pointer;">列印 / 存成 PDF</button></div>
+<script>
+// 自動縮放：量測每一頁內容高度，若超過單頁可列印範圍就用 zoom 等比例縮小（zoom 會一併縮小版面高度，
+// 分頁才會跟著縮），確保每一頁都印在同一張，不受印表機邊界大小影響。
+function fitPages(){
+  var TARGET = 940; // px（約 A4 可列印高度，已預留較大的印表機邊界）
+  var list = document.querySelectorAll('.fit');
+  for (var i=0;i<list.length;i++){
+    var el=list[i], h=el.offsetHeight;
+    if (h>TARGET) el.style.zoom = (TARGET/h);
+  }
+}
+window.onload=function(){setTimeout(function(){fitPages();},500);};
+</script>
+</body></html>`;
+}
+
+// 洗車統計（列印總表後面加印；報表分頁也能單獨印），版面照店裡的「洗車統計」Excel（A4 直式三頁）：
 // 第 1 頁每人每日數量、單日合計（數量×單價），最後是每人數量合計與獎金；第 2、3 頁是 1～15 日、16 日～月底的早晚班各價位台數與金額。
 function carwashPrintPages(cw, employees, year, month, esc) {
   if (!cw) return "";
@@ -2629,6 +2633,18 @@ function CarwashPanel({ employees }) {
       setPrintMsg(e && e.code === "UNSUPPORTED_ACTION" ? "後端程式尚未更新" : `開啟失敗：${(e && e.message) || "請稍後再試"}`);
     } finally { setPrinting(""); }
   };
+  // 洗車統計三頁（和薪資總表後面加印的同一份）：印之前重讀試算表，拿到剛填的數字
+  const printCarwash = async () => {
+    setPrintMsg(""); setPrintLink(""); setPrinting("carwash");
+    try {
+      const cw = await loadCarwash(ym, true);
+      if (!cw) { setPrintMsg(`試算表裡還沒有「洗車 ${ym}」分頁，沒有洗車統計可以印。`); return; }
+      const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      showReportOverlay(printDocHtml(`${year}年${month}月洗車統計`, carwashPrintPages(cw, employees, year, month, esc)));
+    } catch (e) {
+      setPrintMsg(`洗車紀錄讀取失敗：${(e && e.message) || "請稍後再試"}`);
+    } finally { setPrinting(""); }
+  };
   const refresh = () => { setMsg(""); loadCarwash(ym, true).then(() => setMsg("已讀取最新內容")).catch((e) => setMsg(`讀取失敗：${(e && e.message) || ""}`)); };
 
   const box = { background: COLORS.panel, border: `1px solid ${COLORS.border}`, borderRadius: 10, padding: 12, marginBottom: 12 };
@@ -2676,6 +2692,9 @@ function CarwashPanel({ employees }) {
             </button>
           ))}
         </div>
+        <button onClick={printCarwash} disabled={!!printing} style={{ width: "100%", marginTop: 8, padding: "12px 0", borderRadius: 8, border: `1px solid ${COLORS.brassDim}`, background: "none", color: COLORS.brass, fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
+          {printing === "carwash" ? "讀取洗車紀錄中…" : `🖨 ${month} 月洗車統計`}
+        </button>
         {printLink && (
           <a href={printLink} target="_blank" rel="noreferrer" style={{ display: "block", textAlign: "center", fontSize: 13, color: COLORS.brass, marginTop: 8 }}>
             如果沒有自動開啟，點這裡打開 PDF
@@ -2684,6 +2703,7 @@ function CarwashPanel({ employees }) {
         {printMsg && <div style={{ fontSize: 12, marginTop: 8, color: COLORS.red, lineHeight: 1.5 }}>{printMsg}</div>}
         <div style={{ fontSize: 11, color: COLORS.textFaint, marginTop: 8, lineHeight: 1.6 }}>
           打開的是 A4 PDF，一張表一頁（試算表裡的「手抄版」「出勤表」分頁），可直接列印或存檔；出勤表的月份照上面選的年月。需要用能開這份試算表的 Google 帳號登入。
+          「洗車統計」是網站排好的 A4 三頁（和薪資總表後面那三頁相同），月份照上面選的年月。
         </div>
       </div>
 

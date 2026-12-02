@@ -270,3 +270,23 @@ test('洗車紀錄表：按「開啟試算表」會跳到後端回傳的分頁�
   assert.equal(opened.location.href, `https://docs.google.com/spreadsheets/d/x/edit#gid=${ym}`);
   await act(async () => view.unmount());
 });
+
+test('報表分頁「洗車統計」單獨印洗車三頁（不含薪資表）；該月沒有洗車分頁時提示、不開空白報表', async () => {
+  const { CarwashPanel } = await import(pathToFileURL(generated));
+  let html = '', data = { rate: 8, units: { test: { 1: 10, 2: 5.5 } }, sales: { 1: { '早': { 180: 2 } } } };
+  global.window = { storage: { getCarwash: async () => data } };
+  global.document = { createElement: () => ({ style: {}, append() {}, remove() {}, set srcdoc(v) { html = v; } }), body: { style: {}, appendChild() {} } };
+  let view;
+  await act(async () => { view = create(React.createElement(CarwashPanel, { employees: [emp] })); });
+  await act(async () => { await button(view, '洗車統計').props.onClick(); });
+  assert.equal(html.match(/class="page"/g).length, 3);
+  assert.doesNotMatch(html, /薪資表/);
+  assert.match(html, /<th class="name">Test<\/th>/);
+  assert.match(html, /<th colspan="2">洗車獎金<\/th><td class="shade">124<\/td><td>124<\/td>/); // (10+5.5)×8
+  assert.match(html, /<th>總計<\/th><td>360<\/td>/); // 180×2
+  html = ''; data = null;
+  await act(async () => { await button(view, '洗車統計').props.onClick(); });
+  assert.equal(html, '');
+  assert.match(JSON.stringify(view.toJSON()), /還沒有「洗車 /);
+  await act(async () => view.unmount());
+});
