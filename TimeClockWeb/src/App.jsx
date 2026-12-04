@@ -1777,6 +1777,8 @@ function DayEditRow({ row, colCount, onSave, onClose, onToggleHoliday, busy }) {
 }
 
 const SALARY_INPUT_STYLE = { width: 120, padding: "7px 9px", borderRadius: 7, background: COLORS.panelRaised, border: `1px solid ${COLORS.border}`, color: COLORS.text, fontSize: 14, outline: "none", textAlign: "right", fontFamily: "'Space Mono', monospace" };
+// 選人／選月份用的小按鈕（on＝已選）
+const chipStyle = (on) => ({ padding: "6px 10px", borderRadius: 7, fontSize: 12, cursor: "pointer", border: `1px solid ${on ? COLORS.brass : COLORS.border}`, background: on ? COLORS.brassSoft : "none", color: on ? COLORS.brass : COLORS.textMuted });
 
 // 這兩個列元件放在模組層級（不要定義在 SalaryPanel 內部）。因為主畫面每秒會更新時鐘而重繪，
 // 若元件定義在內部，每次重繪都會產生新的元件型別 → 輸入框被重新掛載 → 手機鍵盤被收起。
@@ -2221,6 +2223,14 @@ function SalaryPanel({ employees, punches, holidays, otMultiplier, salary, onSav
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
   const saveInFlight = useRef(false);
+  // 列印總表先選人再印：預設全部（null），網頁開著時記住上次選的人
+  const [picking, setPicking] = useState(false);
+  const [printIds, setPrintIds] = useState(null);
+  const printPeople = printIds ? employees.filter((e) => printIds.includes(e.id)) : employees;
+  const togglePrint = (id) => {
+    const ids = printPeople.map((e) => e.id);
+    setPrintIds(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
+  };
 
   useEffect(() => {
     if (!employees.some((e) => e.id === employeeId)) setEmployeeId(employees[0]?.id || "");
@@ -2311,15 +2321,15 @@ function SalaryPanel({ employees, punches, holidays, otMultiplier, salary, onSav
     });
   };
 
-  // 全員薪資總表：比照原本 Excel「列印」分頁——每位員工一張直式薪資單、並排成格狀，A4 直式一次印出（也可存 PDF）；
-  // 後面接著印當月洗車統計三頁（carwashPrintPages）
-  const printSalarySummary = async () => {
+  // 薪資總表：比照原本 Excel「列印」分頁——每位員工一張直式薪資單、並排成格狀，A4 直式一次印出（也可存 PDF）。
+  // 只印選到的人；洗車只帶入每人的洗車獎金（台數明細在報表分頁的「洗車統計」另外印）
+  const printSalarySummary = async (people) => {
     const cw = await freshCarwash();
     const esc = (v) => String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    // 頁尾合計：總薪資＝每人備註（實發進位到百元）加總；鈔票張數每人分開換再加總（每人一個薪資袋，一張 1000 不能拆給兩個人）
+    // 頁尾合計（只算印出的人）：總薪資＝每人備註（實發進位到百元）加總；鈔票張數每人分開換再加總（每人一個薪資袋，一張 1000 不能拆給兩個人）
     let total = 0;
     const bills = { 1000: 0, 500: 0, 100: 0 };
-    const cards = employees.map((e, i) => {
+    const cards = people.map((e) => {
       const rec = effectiveRecord(e, cw);
       const cc = calc(rec);
       let pay = Math.max(0, cc.netRounded);
@@ -2341,8 +2351,7 @@ function SalaryPanel({ employees, punches, holidays, otMultiplier, salary, onSav
 <div class="grid">${cards}</div>
 <table class="sum"><tr><th>總薪資（備註合計）</th><th>1000 元</th><th>500 元</th><th>100 元</th></tr>
 <tr><td>${total.toLocaleString("en-US")}</td><td>${bills[1000]} 張</td><td>${bills[500]} 張</td><td>${bills[100]} 張</td></tr></table>
-</div></div>
-${carwashPrintPages(cw, employees, year, month, esc)}`));
+</div></div>`));
   };
 
   const exportSalaryCsv = async () => {
@@ -2420,15 +2429,40 @@ ${carwashPrintPages(cw, employees, year, month, esc)}`));
 
       <div style={{ fontSize: 12, color: COLORS.textMuted, fontWeight: 600, marginBottom: 6 }}>全員薪資總表（{year} 年 {month} 月）{readingCw ? "　讀取洗車紀錄中…" : ""}</div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button onClick={printSalarySummary} disabled={saving || readingCw} style={{ flex: 1, minWidth: 150, padding: "11px 0", borderRadius: 8, border: "none", background: COLORS.cardBlue, color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
-          🖨 列印總表（A4）
-        </button>
+        {!picking && (
+          <button onClick={() => setPicking(true)} disabled={saving || readingCw} style={{ flex: 1, minWidth: 150, padding: "11px 0", borderRadius: 8, border: "none", background: COLORS.cardBlue, color: "#fff", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>
+            🖨 列印總表（A4）
+          </button>
+        )}
         <button onClick={exportSalaryCsv} disabled={saving || readingCw} style={{ flex: 1, minWidth: 150, padding: "11px 0", borderRadius: 8, border: `1px solid ${COLORS.brassDim}`, background: "none", color: COLORS.brass, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
           ⤓ 匯出總表 CSV
         </button>
       </div>
+      {picking && (
+        <div style={{ marginTop: 10, background: COLORS.panel, border: `1px solid ${COLORS.border}`, borderRadius: 10, padding: "10px 12px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+            <span style={{ fontSize: 12, color: COLORS.textMuted }}>選要印的人（{printPeople.length}／{employees.length}）</span>
+            <button type="button" onClick={() => setPrintIds(printPeople.length === employees.length ? [] : null)} style={chipStyle(false)}>
+              {printPeople.length === employees.length ? "全不選" : "全選"}
+            </button>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+            {employees.map((e) => (
+              <button key={e.id} type="button" onClick={() => togglePrint(e.id)} style={chipStyle(printPeople.includes(e))}>{e.name}</button>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button onClick={() => printSalarySummary(printPeople)} disabled={!printPeople.length || saving || readingCw} style={{ flex: 2, padding: "11px 0", borderRadius: 8, border: "none", background: printPeople.length ? COLORS.cardBlue : COLORS.border, color: "#fff", fontSize: 13, fontWeight: 700, cursor: printPeople.length ? "pointer" : "default" }}>
+              {`🖨 列印所選（${printPeople.length} 人）`}
+            </button>
+            <button type="button" onClick={() => setPicking(false)} style={{ flex: 1, padding: "11px 0", borderRadius: 8, border: `1px solid ${COLORS.border}`, background: "none", color: COLORS.textMuted, fontSize: 13, cursor: "pointer" }}>
+              收起
+            </button>
+          </div>
+        </div>
+      )}
       <div style={{ fontSize: 11, color: COLORS.textFaint, marginTop: 8, lineHeight: 1.6 }}>
-        標「固定」的欄位（時薪、加班時薪、勞保、健保、職務、職務加級、特別獎金）存一次後每個月自動帶入；工作／加班時數隨該月考勤自動更新，補登後不必重新儲存（月薪制固定 1、加班 0）。考勤卡合計含加班倍率；薪資將工作與加班分列計算。金額修改後請先儲存，再列印或匯出總表。「列印總表」為 A4 直式，也可存成 PDF。
+        標「固定」的欄位（時薪、加班時薪、勞保、健保、職務、職務加級、特別獎金）存一次後每個月自動帶入；工作／加班時數隨該月考勤自動更新，補登後不必重新儲存（月薪制固定 1、加班 0）。考勤卡合計含加班倍率；薪資將工作與加班分列計算。金額修改後請先儲存，再列印或匯出總表。「列印總表」先選要印的人，A4 直式，也可存成 PDF；洗車只帶入洗車獎金，台數明細到「報表」印「洗車統計」。
       </div>
     </div>
   );
@@ -2544,7 +2578,7 @@ window.onload=function(){setTimeout(function(){fitPages();},500);};
 </body></html>`;
 }
 
-// 洗車統計（列印總表後面加印；報表分頁也能單獨印），版面照店裡的「洗車統計」Excel（A4 直式三頁）：
+// 洗車統計（報表分頁「列印用表格」印），版面照店裡的「洗車統計」Excel（A4 直式三頁）：
 // 第 1 頁每人每日數量、單日合計（數量×單價），最後是每人數量合計與獎金；第 2、3 頁是 1～15 日、16 日～月底的早晚班各價位台數與金額。
 function carwashPrintPages(cw, employees, year, month, esc) {
   if (!cw) return "";
@@ -2635,7 +2669,7 @@ function CarwashPanel({ employees }) {
       setPrintMsg(e && e.code === "UNSUPPORTED_ACTION" ? "後端程式尚未更新" : `開啟失敗：${(e && e.message) || "請稍後再試"}`);
     } finally { setPrinting(""); }
   };
-  // 洗車統計三頁（和薪資總表後面加印的同一份）：印之前重讀試算表，拿到剛填的數字。
+  // 洗車統計三頁：印之前重讀試算表，拿到剛填的數字。
   // 該月還沒有洗車分頁就先照範本建立（同「開啟洗車試算表填寫」），印出前 8 位員工的空白表
   const printCarwash = async () => {
     setPrintMsg(""); setPrintLink(""); setPrinting("carwash");
@@ -2707,7 +2741,7 @@ function CarwashPanel({ employees }) {
         {printMsg && <div style={{ fontSize: 12, marginTop: 8, color: COLORS.red, lineHeight: 1.5 }}>{printMsg}</div>}
         <div style={{ fontSize: 11, color: COLORS.textFaint, marginTop: 8, lineHeight: 1.6 }}>
           打開的是 A4 PDF，一張表一頁（試算表裡的「手抄版」「出勤表」分頁），可直接列印或存檔；出勤表的月份照上面選的年月。需要用能開這份試算表的 Google 帳號登入。
-          「洗車統計」是網站排好的 A4 三頁（和薪資總表後面那三頁相同），月份照上面選的年月；該月還沒有洗車分頁時會先照範本建立，印出前 8 位員工的空白表。
+          「洗車統計」是網站排好的 A4 三頁（每人每日台數、早晚班各價位台數），月份照上面選的年月；該月還沒有洗車分頁時會先照範本建立，印出前 8 位員工的空白表。
         </div>
       </div>
 
@@ -3341,7 +3375,6 @@ function DeclarationExport({ employees, declaration, defaultYear }) {
   const [ids, setIds] = useState([]);
   const toggle = (list, setList, v) => setList(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const fixed = (m) => !!((declaration || {})[`${year}-${pad2(m)}`] || {}).emps;
-  const chip = (on) => ({ padding: "6px 10px", borderRadius: 7, fontSize: 12, cursor: "pointer", border: `1px solid ${on ? COLORS.brass : COLORS.border}`, background: on ? COLORS.brassSoft : "none", color: on ? COLORS.brass : COLORS.textMuted });
   const ready = months.length && ids.length;
   const run = () => {
     const people = employees.filter((e) => ids.includes(e.id));
@@ -3364,13 +3397,13 @@ function DeclarationExport({ employees, declaration, defaultYear }) {
       <div style={{ fontSize: 11, color: COLORS.textFaint, margin: "2px 0 4px" }}>月份（✓＝已固定）</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
         {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-          <button key={m} type="button" onClick={() => toggle(months, setMonths, m)} style={chip(months.includes(m))}>{m}月{fixed(m) ? "✓" : ""}</button>
+          <button key={m} type="button" onClick={() => toggle(months, setMonths, m)} style={chipStyle(months.includes(m))}>{m}月{fixed(m) ? "✓" : ""}</button>
         ))}
       </div>
       <div style={{ fontSize: 11, color: COLORS.textFaint, margin: "2px 0 4px" }}>人員</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
         {employees.map((e) => (
-          <button key={e.id} type="button" onClick={() => toggle(ids, setIds, e.id)} style={chip(ids.includes(e.id))}>{e.name}</button>
+          <button key={e.id} type="button" onClick={() => toggle(ids, setIds, e.id)} style={chipStyle(ids.includes(e.id))}>{e.name}</button>
         ))}
       </div>
       <button disabled={!ready} onClick={run} style={{ width: "100%", padding: "10px 0", borderRadius: 8, border: "none", background: ready ? COLORS.brass : COLORS.border, color: "#20160b", fontSize: 14, fontWeight: 700, cursor: ready ? "pointer" : "default" }}>

@@ -48,6 +48,11 @@ const salary = { test: { [ym]: { position: '', workHours: 46.5, otHours: 99, hou
 const props = { employees: [emp], punches: punches(1, 8), holidays, otMultiplier: 2, salary, onSaveSalary: async () => {} };
 const input = (view, label) => view.root.findByProps({ 'aria-label': label });
 const button = (view, text) => view.root.findAllByType('button').find(b => String(b.props.children).includes(text));
+// 列印總表：先按「列印總表」打開選人，再按「列印所選」（預設全選）
+const printSummary = async (view) => {
+  await act(async () => { button(view, '列印總表').props.onClick(); });
+  await act(async () => { await button(view, '列印所選').props.onClick(); });
+};
 
 test('舊結算工時忽略；補登、刪除、空月份均採最新考勤，金額設定保留', () => {
   const before = JSON.stringify(salary);
@@ -113,7 +118,7 @@ test('儲存不固定工時、連點只送一次；列印／CSV使用最新考�
   global.document = { createElement: el, body: { style: {}, appendChild() {} } };
   // 列印前會重新讀洗車紀錄表（試算表直接填的），洗車獎金要用讀到的最新資料
   global.window = { storage: { getCarwash: async () => ({ rate: 8, units: { test: { 1: 10, 2: 5.5 } } }) } };
-  await act(async () => { await button(view, '列印總表').props.onClick(); });
+  await printSummary(view);
   assert.match(html, /<th>洗車獎金<\/th><td>124<\/td>/); // (10+5.5)×8
   assert.match(html, /<th>工作時數<\/th><td>8<\/td>/);
   assert.match(html, /<th>加班時數<\/th><td>2<\/td>/);
@@ -131,29 +136,35 @@ test('列印總表頁尾：總薪資＝備註合計，1000／500／100 張數每
   global.window = { storage: { getCarwash: async () => ({ rate: 8, units: { a: {} } }) } };
   global.document = { createElement: () => ({ style: {}, append() {}, remove() {}, set srcdoc(v) { html = v; } }), body: { style: {}, appendChild() {} } };
   await act(async () => { view = create(React.createElement(SalaryPanel, { ...props, employees: [a, b], punches: [], salary: s })); });
-  await act(async () => { await button(view, '列印總表').props.onClick(); });
+  await printSummary(view);
   // 兩人各 1500：每人 1000×1＋500×1，合計 1000×2、500×2（不是整筆 3000 換成 1000×3）
   assert.match(html, /<td>3,000<\/td><td>2 張<\/td><td>2 張<\/td><td>0 張<\/td>/);
   await act(async () => view.unmount());
 });
 
-test('列印總表後面加印洗車統計三頁：欄位照員工（薪資）順序，單日合計＝數量×單價，早晚班金額與月底總計', async () => {
+test('列印總表先選人再印：只印所選的人，頁尾合計只算他們；洗車只帶入獎金，不加印洗車台數', async () => {
   const a = { id: 'a', name: 'A', status: 'active' }, b = { id: 'b', name: 'B', status: 'active' };
+  const s = { a: { [ym]: { position: '月薪', hourlyRate: 1500 } }, b: { [ym]: { position: '月薪', hourlyRate: 1500 } } };
   let html = '', view;
-  global.window = { storage: { getCarwash: async () => ({ rate: 8, units: { b: { 1: 2 }, a: { 1: 1.5, 16: 1 } }, sales: { 1: { '早': { 80: 2, 250: 1 } }, 16: { '晚': { 100: 3 } } } }) } };
+  global.window = { storage: { getCarwash: async () => ({ rate: 8, units: { b: { 1: 2 }, a: { 1: 1.5, 16: 1 } }, sales: { 1: { '早': { 80: 2 } } } }) } };
   global.document = { createElement: () => ({ style: {}, append() {}, remove() {}, set srcdoc(v) { html = v; } }), body: { style: {}, appendChild() {} } };
-  await act(async () => { view = create(React.createElement(SalaryPanel, { ...props, employees: [a, b], punches: [], salary: {} })); });
-  await act(async () => { await button(view, '列印總表').props.onClick(); });
-  const days = new Date(year, month, 0).getDate();
-  assert.equal(html.match(/class="page"/g).length, 4); // 薪資表＋洗車統計 3 頁
-  assert.match(html, /<th class="name">A<\/th><th class="name">B<\/th>/); // 照員工名單（薪資）順序，和範本建立分頁時一樣
-  assert.match(html, new RegExp(`<td>${month}月1日</td><td>星期.</td><td>1.5</td><td>2</td><td class="shade">28</td>`)); // (1.5+2)×8
-  assert.match(html, /<th colspan="2">洗車獎金<\/th><td class="shade">20<\/td><td class="shade">16<\/td><td>36<\/td>/); // A 2.5×8、B 2×8
-  assert.match(html, new RegExp(`>${month}月${days}日<`));
-  assert.doesNotMatch(html, new RegExp(`>${month}月${days + 1}日<`));
-  assert.match(html, /<td>早<\/td><td>2<\/td><td><\/td><td><\/td><td>1<\/td><td>410<\/td>/); // 80×2＋250×1
-  assert.match(html, /<td class="shade">晚<\/td><td><\/td><td>3<\/td><td><\/td><td><\/td><td>300<\/td>/);
-  assert.match(html, /<th>總計<\/th><td>710<\/td>/);
+  const chip = (name) => view.root.findAllByType('button').find(x => x.props.children === name);
+  await act(async () => { view = create(React.createElement(SalaryPanel, { ...props, employees: [a, b], punches: [], salary: s })); });
+  await act(async () => { button(view, '列印總表').props.onClick(); });
+  assert.equal(html, ''); // 先選人，還沒印
+  assert.ok(button(view, '列印所選（2 人）')); // 預設全選
+  await act(async () => { chip('全不選').props.onClick(); });
+  assert.equal(button(view, '列印所選').props.disabled, true);
+  await act(async () => { chip('A').props.onClick(); });
+  await act(async () => { await button(view, '列印所選（1 人）').props.onClick(); });
+  assert.equal(html.match(/class="page"/g).length, 1); // 只有薪資表
+  assert.match(html, /<th>姓名<\/th><td>A<\/td>/);
+  assert.doesNotMatch(html, /<th>姓名<\/th><td>B<\/td>/);
+  assert.match(html, /<th>洗車獎金<\/th><td>20<\/td>/); // (1.5+1)×8
+  assert.doesNotMatch(html, /class="cw"|class="name"/); // 沒有洗車台數表
+  assert.match(html, /<td>1,600<\/td><td>1 張<\/td><td>1 張<\/td><td>1 張<\/td>/); // 只算 A：1520 進位 1600
+  await act(async () => { chip('全選').props.onClick(); });
+  assert.ok(button(view, '列印所選（2 人）'));
   await act(async () => view.unmount());
 });
 
@@ -295,5 +306,25 @@ test('報表分頁「洗車統計」單獨印洗車三頁（不含薪資表）�
   assert.equal(created, 1);
   assert.deepEqual(names(), staff.slice(0, 8).map((e) => e.name)); // 空白表：前 8 位員工
   assert.match(html, /<th colspan="2">洗車獎金<\/th>(<td class="shade">0<\/td>){8}<td>0<\/td>/);
+  await act(async () => view.unmount());
+});
+
+test('洗車統計版面：欄位照員工（薪資）順序，單日合計＝數量×單價，早晚班金額與月底總計', async () => {
+  const { CarwashPanel } = await import(pathToFileURL(generated));
+  const a = { id: 'a', name: 'A', status: 'active' }, b = { id: 'b', name: 'B', status: 'active' };
+  let html = '', view;
+  global.window = { storage: { getCarwash: async () => ({ rate: 8, units: { b: { 1: 2 }, a: { 1: 1.5, 16: 1 } }, sales: { 1: { '早': { 80: 2, 250: 1 } }, 16: { '晚': { 100: 3 } } } }) } };
+  global.document = { createElement: () => ({ style: {}, append() {}, remove() {}, set srcdoc(v) { html = v; } }), body: { style: {}, appendChild() {} } };
+  await act(async () => { view = create(React.createElement(CarwashPanel, { employees: [a, b] })); });
+  await act(async () => { await button(view, '洗車統計').props.onClick(); });
+  const days = new Date(year, month, 0).getDate();
+  assert.match(html, /<th class="name">A<\/th><th class="name">B<\/th>/); // 照員工名單（薪資）順序，和範本建立分頁時一樣
+  assert.match(html, new RegExp(`<td>${month}月1日</td><td>星期.</td><td>1.5</td><td>2</td><td class="shade">28</td>`)); // (1.5+2)×8
+  assert.match(html, /<th colspan="2">洗車獎金<\/th><td class="shade">20<\/td><td class="shade">16<\/td><td>36<\/td>/); // A 2.5×8、B 2×8
+  assert.match(html, new RegExp(`>${month}月${days}日<`));
+  assert.doesNotMatch(html, new RegExp(`>${month}月${days + 1}日<`));
+  assert.match(html, /<td>早<\/td><td>2<\/td><td><\/td><td><\/td><td>1<\/td><td>410<\/td>/); // 80×2＋250×1
+  assert.match(html, /<td class="shade">晚<\/td><td><\/td><td>3<\/td><td><\/td><td><\/td><td>300<\/td>/);
+  assert.match(html, /<th>總計<\/th><td>710<\/td>/);
   await act(async () => view.unmount());
 });
