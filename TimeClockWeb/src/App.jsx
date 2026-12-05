@@ -1904,9 +1904,10 @@ function salaryEffectiveRecord(e, salary, punches, year, month, multiplier, over
   };
 }
 
+// 應發金額四捨五入到整數元（半小時加班×單數加班時薪會出現 .5）；備註＝實發無條件進位到百元
 function salaryCalc(rec) {
-  const gross = salNum(rec.workHours) * salNum(rec.hourlyRate) + salNum(rec.otHours) * salNum(rec.otRate)
-    + salNum(rec.carWash) + salNum(rec.dutyAllowance) + salNum(rec.specialBonus);
+  const gross = Math.round(salNum(rec.workHours) * salNum(rec.hourlyRate) + salNum(rec.otHours) * salNum(rec.otRate)
+    + salNum(rec.carWash) + salNum(rec.dutyAllowance) + salNum(rec.specialBonus));
   const net = gross - salNum(rec.laborIns) - salNum(rec.healthIns) - salNum(rec.advance);
   return { gross, net, netRounded: Math.ceil(net / 100) * 100 };
 }

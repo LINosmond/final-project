@@ -73,6 +73,11 @@ test('假日、加班分列與考勤加權合計一致，不重複乘倍率', ()
   assert.equal(salaryCalc({ workHours: h.work, otHours: h.ot, hourlyRate: 200, otRate: 300 }).gross, 3800);
 });
 
+test('應發金額四捨五入到整數：半小時加班×單數加班時薪不出現小數，備註不變', () => {
+  // 10×196＋1.5×263＝2354.5 → 2355；備註原本 2254.5 進位也是 2300
+  assert.deepEqual(salaryCalc({ workHours: 10, hourlyRate: 196, otHours: 1.5, otRate: 263, laborIns: 100 }), { gross: 2355, net: 2255, netRounded: 2300 });
+});
+
 test('月薪與舊站長資料固定 1／0；不同員工及月份互不混用', () => {
   for (const position of ['月薪', '站長']) {
     const s = { test: { [ym]: { position, workHours: 77, otHours: 88, hourlyRate: 30000 } } };
